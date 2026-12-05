@@ -20,3 +20,14 @@ for o in orders:
         for item in o["items"]: 
             st.text(f"{item['name']} x{item['qty']}")
         st.captain(f"Pick up time: {ui.fmt_dt(o['pickup_time'])}")
+        
+        status = o["status"]
+        if status == config.STATUS_CANCELLED: 
+            st.error("This order has been cancel by seller. ")
+        elif status == config.STATUS_READY:
+            st.success("Done, come and pick up your order! ")
+        elif status == config.STATUS_DONE: 
+            st.caption("Done, Thanks for your order")
+        else: 
+            step = STEPS.index(status)
+            st.progress((step + 1) / len(STEPS), text = f"Progress: {status}")
