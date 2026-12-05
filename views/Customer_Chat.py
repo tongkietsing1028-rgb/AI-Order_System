@@ -24,4 +24,21 @@ with st.sidebar:
         else: 
             for p in products: 
                 st.text(f"{p['name']} RM{p['price']:.2f}")
-                
+
+messages = db.get_recent_messages(customer_id, 100)
+
+if not messages: 
+    st.info("Say something to start, exp: I'd l.ike two mango cakes to pick up at tomorrow 3PM")
+
+    for m in messages: 
+        with st.chat_message("user" if m["role"] == "user" else "assistant"): 
+            st.markdown(m["content"].replace("\n", "\n"))
+
+prompt = st.chat_input("Type a message...")
+if prompt: 
+    with st.chat_message("user"): 
+        with st.chat_message("user"): 
+            st.markdown(prompt)
+        with st.spinner("Staff is typing..."): 
+            order_flow.handle_message(customer_id, prompt, customer_name)
+        st.rerun()
