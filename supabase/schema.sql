@@ -34,7 +34,7 @@ create table if not exists public.orders (
     id                 bigint generated always as identity primary key,
     customer_id        uuid not null references public.profiles (id),
     customer_name      text not null default '',
-    status             text not null check (status in ('待處理', '製作中', '待取貨', '已完成', '已取消')),
+    status             text not null check (status in ('pending', 'preparing', 'ready', 'completed', 'cancelled')),
     total_price        numeric(10, 2) not null check (total_price >= 0),
     pickup_time        timestamptz,
     created_at         timestamptz not null default now(),
@@ -108,7 +108,7 @@ begin
     insert into public.orders
         (customer_id, customer_name, status, total_price, pickup_time, created_at, estimated_ready_at)
     values
-        (p_customer_id, coalesce(p_customer_name, ''), '待處理', p_total_price,
+        (p_customer_id, coalesce(p_customer_name, ''), 'pending', p_total_price,
          p_pickup_time, coalesce(p_created_at, now()), p_estimated_ready_at)
     returning id into v_order_id;
 

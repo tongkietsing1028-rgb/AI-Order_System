@@ -31,7 +31,9 @@ SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_KEY", "").strip()
 
 
 # Admin Configuration
-ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "").strip().lower()
+ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "admin").strip().lower()
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "123456789")
+LOCAL_ADMIN_ID = "local-admin"
 
 ROLE_ADMIN = "admin"
 ROLE_CUSTOMER = "customer"

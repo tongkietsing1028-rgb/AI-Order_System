@@ -1,3 +1,4 @@
+import hmac
 import time
 from datetime import datetime
 
@@ -35,10 +36,14 @@ def login_screen() -> None:
     login_tab, signup_tab = st.tabs(["Sign in", "Sign up"])
 
     with login_tab, st.form("login_form"):
-        email = st.text_input("Email", key="login_email")
+        email = st.text_input("Email (admin: username)", key="login_email")
         password = st.text_input("Password", type="password", key="login_password")
         submitted = st.form_submit_button("Sign in", type="primary")
     if submitted:
+        if _is_admin_login(email, password):
+            st.session_state["user"] = {"id": config.LOCAL_ADMIN_ID, "email": config.ADMIN_USERNAME}
+            st.session_state.pop("_profile", None)
+            st.rerun()
         _complete(auth.sign_in(email, password), login_tab)
 
     with signup_tab, st.form("signup_form"):
@@ -52,6 +57,22 @@ def login_screen() -> None:
             signup_tab.success(result.message)
         else:
             _complete(result, signup_tab)
+
+
+def _is_admin_login(username: str, password: str) -> bool:
+    return (
+        hmac.compare_digest((username or "").strip().lower().encode(), config.ADMIN_USERNAME.encode())
+        and hmac.compare_digest((password or "").encode(), config.ADMIN_PASSWORD.encode())
+    )
+
+
+def _local_admin_profile() -> dict:
+    return {
+        "id": config.LOCAL_ADMIN_ID,
+        "email": config.ADMIN_USERNAME,
+        "display_name": "Admin",
+        "role": config.ROLE_ADMIN,
+    }
 
 
 def _complete(result: auth.AuthResult, container) -> None:
@@ -72,6 +93,8 @@ def current_profile() -> dict | None:
     user = st.session_state.get("user")
     if not user:
         return None
+    if user["id"] == config.LOCAL_ADMIN_ID:
+        return _local_admin_profile()
     cached = st.session_state.get("_profile")
     if cached and cached[1]["id"] == user["id"] and time.monotonic() - cached[0] < PROFILE_TTL_SECONDS:
         return cached[1]

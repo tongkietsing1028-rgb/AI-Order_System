@@ -10,6 +10,7 @@ ui.require_role(config.ROLE_ADMIN)  # must stay first
 st.title("📦 Product Management")
 st.caption(
     "When a product is unavailable, the AI tells customers it's out for now. "
+    "Min prep time is used to calculate the earliest possible pickup time. "
     "Add English and Malay aliases so the AI recognises how customers name things."
 )
 
@@ -36,10 +37,10 @@ if products:
             "name": st.column_config.TextColumn("Product name", required=True),
             "aliases": st.column_config.TextColumn("Aliases (comma separated)"),
             "price": st.column_config.NumberColumn(
-                "Price (RM)", min_value=0.0, step=0.5, format="%.2f"
+                "Price (RM)", min_value=0.0, step=0.5, format="%.2f", required=True
             ),
             "min_prep_minutes": st.column_config.NumberColumn(
-                "Min prep (minutes)", min_value=0, step=5, format="%d"
+                "Min prep (minutes)", min_value=0, step=5, format="%d", required=True
             ),
             "is_available": st.column_config.CheckboxColumn("Available"),
         },
@@ -53,10 +54,10 @@ if products:
             for message in errors:
                 st.error(message)
         else:
-            if saved == 0:
-                ui.flash("No changes to save", "info")
+            if saved:
+                ui.flash(f"Saved changes to {saved} product(s)", "success")
             else:
-                ui.flash(f"Saved changes to {saved} product(s)")
+                ui.flash("No changes to save", "info")
             st.session_state["editor_version"] = editor_version + 1
             st.rerun()
 else:
@@ -74,7 +75,7 @@ with st.form(f"add_product_{form_version}"):
     prep = c3.number_input("Min prep time (minutes)", min_value=0, value=30, step=5)
     aliases = st.text_input(
         "Aliases (comma separated, optional)",
-        placeholder="e.g. mango cake, 芒果cake",
+        placeholder="e.g. mango cake, 芒果cake, kek mangga",
     )
     submitted = st.form_submit_button("Add product", type="primary")
 
