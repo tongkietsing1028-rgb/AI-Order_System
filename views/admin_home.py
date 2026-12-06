@@ -40,10 +40,7 @@ if handoffs:
     )
 
 if not db.list_products():
-    st.info(
-        "No products yet. Please add some in Product Management first, "
-        "or run `uv run python scripts/seed_data.py` to generate sample data."
-    )
+    st.info("No products yet. Please add some in Product Management first.")
 
 # System status
 st.subheader("System Status")

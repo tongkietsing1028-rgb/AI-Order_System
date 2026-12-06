@@ -1,10 +1,10 @@
 -- ============================================================
--- OrderFlow AI：Supabase 資料庫結構
--- 用法：Supabase 後台 → SQL Editor → New query → 貼上整份 → Run
--- 可以重複執行（全部使用 if not exists / or replace），不會清掉現有資料。
+-- OrderFlow AI: Supabase database schema
+-- Usage: Supabase dashboard -> SQL Editor -> New query -> paste the whole file -> Run
+-- Safe to re-run (everything uses if not exists / or replace); existing data is kept.
 -- ============================================================
 
--- ---------- 使用者資料（對應 Supabase Auth 的 auth.users）----------
+-- ---------- User profiles (mirrors Supabase Auth's auth.users) ----------
 create table if not exists public.profiles (
     id           uuid primary key references auth.users (id) on delete cascade,
     email        text not null,
@@ -13,10 +13,10 @@ create table if not exists public.profiles (
     created_at   timestamptz not null default now()
 );
 
--- 整個系統只能有一位 admin：由資料庫保證，程式有 bug 也不會出現第二位
+-- Only one admin is allowed in the whole system: enforced by the database, so a bug in the app can't create a second one
 create unique index if not exists profiles_one_admin on public.profiles ((role)) where role = 'admin';
 
--- ---------- 商品 ----------
+-- ---------- Products ----------
 create table if not exists public.products (
     id               bigint generated always as identity primary key,
     name             text not null check (length(btrim(name)) > 0),
@@ -25,11 +25,11 @@ create table if not exists public.products (
     is_available     boolean not null default true,
     min_prep_minutes integer not null default 0 check (min_prep_minutes >= 0)
 );
--- 商品名稱不分大小寫不能重複
+-- Product names must be unique, case-insensitive
 create unique index if not exists products_name_lower_key on public.products (lower(name));
 
--- ---------- 訂單 ----------
--- status 的字串要和 config.py 的 STATUS_* 完全一致
+-- ---------- Orders ----------
+-- The status strings must exactly match STATUS_* in config.py
 create table if not exists public.orders (
     id                 bigint generated always as identity primary key,
     customer_id        uuid not null references public.profiles (id),
@@ -45,7 +45,7 @@ create index if not exists orders_status_idx   on public.orders (status);
 create index if not exists orders_customer_idx on public.orders (customer_id, id desc);
 create index if not exists orders_created_idx  on public.orders (created_at);
 
--- 訂單明細：存下單當時的名稱與單價，之後商家改價或下架，歷史報表才不會錯
+-- Order items: store the name and unit price at order time, so later price changes or removals don't corrupt historical reports
 create table if not exists public.order_items (
     id           bigint generated always as identity primary key,
     order_id     bigint not null references public.orders (id) on delete cascade,
@@ -57,7 +57,7 @@ create table if not exists public.order_items (
 );
 create index if not exists order_items_order_idx on public.order_items (order_id);
 
--- ---------- 對話記錄 ----------
+-- ---------- Chat messages ----------
 create table if not exists public.messages (
     id          bigint generated always as identity primary key,
     customer_id uuid not null references public.profiles (id) on delete cascade,
@@ -67,14 +67,14 @@ create table if not exists public.messages (
 );
 create index if not exists messages_customer_idx on public.messages (customer_id, id desc);
 
--- ---------- 草稿訂單（顧客下單到一半的進度）----------
+-- ---------- Draft orders (a customer's in-progress order) ----------
 create table if not exists public.drafts (
     customer_id uuid primary key references public.profiles (id) on delete cascade,
     data        jsonb not null,
     updated_at  timestamptz not null default now()
 );
 
--- ---------- 需人工處理 ----------
+-- ---------- Needs manual handling ----------
 create table if not exists public.handoffs (
     id          bigint generated always as identity primary key,
     customer_id uuid not null references public.profiles (id) on delete cascade,
@@ -82,11 +82,11 @@ create table if not exists public.handoffs (
     resolved    boolean not null default false,
     created_at  timestamptz not null default now()
 );
--- 同一位顧客同時只能有一筆未處理的記錄
+-- A customer can have only one unresolved record at a time
 create unique index if not exists handoffs_one_open_per_customer
     on public.handoffs (customer_id) where not resolved;
 
--- ---------- 原子建單：訂單與明細在同一個交易裡寫入，不會只寫一半 ----------
+-- ---------- Atomic order creation: the order and its items are written in one transaction, never half-written ----------
 create or replace function public.create_order(
     p_customer_id        uuid,
     p_customer_name      text,
@@ -122,9 +122,9 @@ end;
 $$;
 
 -- ============================================================
--- 安全：這個 App 只在伺服器端用 service_role 金鑰存取資料庫，瀏覽器不會直接連 Supabase。
--- 所以全部資料表啟用 RLS 且不建立任何 policy（= 預設全部拒絕），
--- 再收回 anon / authenticated 的權限。即使 anon key 外流，也讀不到任何資料。
+-- Security: the app only accesses the database server-side with the service_role key; the browser never connects to Supabase directly.
+-- So RLS is enabled on every table with no policies (= deny all by default),
+-- and anon / authenticated privileges are revoked. Even if the anon key leaks, no data can be read.
 -- ============================================================
 alter table public.profiles    enable row level security;
 alter table public.products    enable row level security;
@@ -138,7 +138,7 @@ revoke all on public.profiles, public.products, public.orders, public.order_item
               public.messages, public.drafts, public.handoffs
     from anon, authenticated;
 
--- 函數預設任何人都能呼叫，要明確收回，只留給 service_role
+-- Functions are callable by anyone by default; revoke explicitly and leave it to service_role only
 revoke execute on function public.create_order(uuid, text, jsonb, timestamptz, numeric, timestamptz, timestamptz)
     from public, anon, authenticated;
 grant execute on function public.create_order(uuid, text, jsonb, timestamptz, numeric, timestamptz, timestamptz)
