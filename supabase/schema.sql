@@ -44,6 +44,15 @@ create table if not exists public.orders (
 create index if not exists orders_status_idx   on public.orders (status);
 create index if not exists orders_customer_idx on public.orders (customer_id, id desc);
 create index if not exists orders_created_idx  on public.orders (created_at);
+-- Sales history: completed orders by completion time
+create index if not exists orders_completed_idx on public.orders (completed_at) where status = 'completed';
+
+-- Overdue reminders and cancellation source (added later; safe to re-run on an existing database)
+-- cancelled_by: 'merchant' (shop cancelled), 'customer' (customer cancelled), 'auto' (overdue, cancelled by the system)
+alter table public.orders add column if not exists cancelled_by   text check (cancelled_by in ('merchant', 'customer', 'auto'));
+alter table public.orders add column if not exists cancelled_at   timestamptz;
+alter table public.orders add column if not exists reminder_count integer not null default 0;
+create index if not exists orders_cancelled_idx on public.orders (cancelled_at) where status = 'cancelled';
 
 -- Order items: store the name and unit price at order time, so later price changes or removals don't corrupt historical reports
 create table if not exists public.order_items (

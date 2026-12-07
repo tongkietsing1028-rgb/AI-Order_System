@@ -25,6 +25,19 @@ with st.sidebar.expander("📋 Today's Menu", expanded=False):
         st.text(f"{p['name']}  RM {p['price']:.2f}")
 
 
+def clear_history() -> None:
+    order_flow.reset_conversation(customer_id)
+    ui.flash("Chat history cleared", "success")
+
+
+with st.sidebar.popover("🗑️ Clear chat history"):
+    st.write(
+        "Delete all messages in this chat? Any order you haven't confirmed yet will also be discarded. "
+        "Placed orders are not affected."
+    )
+    st.button("Confirm clear", type="primary", on_click=clear_history)
+
+
 @st.fragment(run_every=4)
 def history() -> None:
     """Refresh the chat every 4 seconds so 'order ready' notices appear on their own."""

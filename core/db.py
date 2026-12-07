@@ -229,6 +229,20 @@ def set_availability(product_id: int, is_available: bool) -> bool:
     return update_product(product_id, is_available=is_available)
 
 
+def delete_product(product_id: int) -> bool:
+    """Delete a product permanently. Past order items keep their stored name and price (product_id becomes null)."""
+    rows = (
+        get_client()
+        .table("products")
+        .delete()
+        .eq("id", product_id)
+        .execute()
+        .data
+    )
+
+    return bool(rows)
+
+
 
 def _profile(row: dict) -> dict:
     return {
@@ -379,6 +393,13 @@ def get_recent_messages(
     ]
 
 
+def clear_messages(customer_id: str) -> None:
+    get_client().table("messages").delete().eq(
+        "customer_id",
+        str(customer_id),
+    ).execute()
+
+
 
 def get_draft(customer_id: str) -> dict:
     rows = (
@@ -464,6 +485,10 @@ def _order(row: dict, items: list[dict]) -> dict:
         "created_at": _from_db(row["created_at"]),
         "estimated_ready_at": _from_db(row["estimated_ready_at"]),
         "completed_at": _from_db(row["completed_at"]),
+        # .get(): these columns were added later; older databases may not have them yet
+        "cancelled_by": row.get("cancelled_by"),
+        "cancelled_at": _from_db(row.get("cancelled_at")),
+        "reminder_count": row.get("reminder_count") or 0,
         "items": items,
     }
 
@@ -551,34 +576,135 @@ def list_orders(
     ]
 
 
+PAGE_SIZE = 1000  # Supabase returns at most 1000 rows per request
+
+
+def list_completed_between(start: str, end: str) -> list[dict]:
+    """Completed orders whose completed_at is in [start, end), local time 'YYYY-MM-DD HH:MM[:SS]'.
+    Fetches every matching order (paged), oldest first."""
+    rows: list[dict] = []
+    offset = 0
+    while True:
+        batch = (
+            get_client()
+            .table("orders")
+            .select("*")
+            .eq("status", config.STATUS_DONE)
+            .gte("completed_at", _to_db(start))
+            .lt("completed_at", _to_db(end))
+            .order("completed_at")
+            .order("id")
+            .range(offset, offset + PAGE_SIZE - 1)
+            .execute()
+            .data
+        )
+        rows.extend(batch)
+        if len(batch) < PAGE_SIZE:
+            break
+        offset += PAGE_SIZE
+
+    items = _items_by_order([r["id"] for r in rows])
+    return [_order(r, items[r["id"]]) for r in rows]
+
+
+CANCELLED_BY = {
+    config.CANCELLED_BY_MERCHANT,
+    config.CANCELLED_BY_CUSTOMER,
+    config.CANCELLED_BY_AUTO,
+}
+
+
 def update_order_status(
     order_id: int,
     status: str,
     completed_at: str | None = None,
+    expected: list[str] | None = None,
+    cancelled_by: str | None = None,
 ) -> bool:
+    """Change an order's status. With `expected`, only change it if its current status is one of those,
+    so two people (or the merchant and the auto-cancel) can't overwrite each other.
+    Returns False if nothing was changed."""
 
     if status not in config.ALL_STATUSES:
         raise ValueError(f"Unknown order status: {status}")
 
-    done = (
-        _to_db(completed_at or config.now_str())
-        if status == config.STATUS_DONE
-        else None
-    )
+    fields: dict[str, Any] = {
+        "status": status,
+        "completed_at": (
+            _to_db(completed_at or config.now_str())
+            if status == config.STATUS_DONE
+            else None
+        ),
+    }
+    if status == config.STATUS_CANCELLED:
+        by = cancelled_by or config.CANCELLED_BY_MERCHANT
+        if by not in CANCELLED_BY:
+            raise ValueError(f"Unknown cancelled_by: {by}")
+        fields["cancelled_by"] = by
+        fields["cancelled_at"] = _to_db(config.now_str())
 
+    q = get_client().table("orders").update(fields).eq("id", order_id)
+    if expected is not None:
+        q = q.in_("status", expected)
+
+    return bool(q.execute().data)
+
+
+def list_overdue_candidates() -> list[dict]:
+    """Orders that are not ready yet and whose pickup time has passed."""
     rows = (
         get_client()
         .table("orders")
-        .update({
-            "status": status,
-            "completed_at": done,
-        })
-        .eq("id", order_id)
+        .select("*")
+        .in_("status", config.OVERDUE_STATUSES)
+        .lt("pickup_time", _to_db(config.now_str()))
+        .order("pickup_time")
         .execute()
         .data
     )
+    items = _items_by_order([r["id"] for r in rows])
+    return [_order(r, items[r["id"]]) for r in rows]
 
+
+def record_reminder(order_id: int, sent_so_far: int) -> bool:
+    """Count one more overdue reminder, only if no one else has counted it yet and the order is still not ready.
+    Returns True for the single caller that should send the reminder."""
+    rows = (
+        get_client()
+        .table("orders")
+        .update({"reminder_count": sent_so_far + 1})
+        .eq("id", order_id)
+        .eq("reminder_count", sent_so_far)
+        .in_("status", config.OVERDUE_STATUSES)
+        .execute()
+        .data
+    )
     return bool(rows)
+
+
+def count_cancelled_between(start: str, end: str, cancelled_by: str) -> int:
+    """Number of orders cancelled by `cancelled_by` with cancelled_at in [start, end) (local time)."""
+    return (
+        get_client()
+        .table("orders")
+        .select("id", count="exact")
+        .eq("status", config.STATUS_CANCELLED)
+        .eq("cancelled_by", cancelled_by)
+        .gte("cancelled_at", _to_db(start))
+        .lt("cancelled_at", _to_db(end))
+        .limit(1)
+        .execute()
+        .count
+    ) or 0
+
+
+def overdue_columns_ready() -> bool:
+    """True once supabase/schema.sql has been re-run and the overdue/cancel columns exist."""
+    try:
+        get_client().table("orders").select("reminder_count,cancelled_by,cancelled_at").limit(1).execute()
+        return True
+    except Exception:  # noqa: BLE001
+        return False
 
 
 

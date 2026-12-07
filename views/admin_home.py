@@ -1,7 +1,7 @@
 import streamlit as st
 
 import config
-from core import db, ui
+from core import db, sales, ui
 
 ui.require_role(config.ROLE_ADMIN)  # must stay first
 
@@ -15,13 +15,9 @@ counts = {
     for s in config.BOARD_STATUSES
 }
 
-# Orders completed today and today's revenue
-today = config.now().strftime("%Y-%m-%d")
-done_today = [
-    o for o in orders
-    if o["status"] == config.STATUS_DONE
-    and (o["completed_at"] or "").startswith(today)
-]
+# Orders completed today and today's revenue: counted from today's date, so they reset at
+# midnight on their own; earlier days are on the Sales History page
+done_today = sales.today_orders()
 done_total = sum((o["total_price"] or 0) for o in done_today)
 
 # Metric cards: one per status, plus two summary cards

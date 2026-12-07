@@ -5,7 +5,7 @@ from datetime import datetime
 import streamlit as st
 
 import config
-from core import auth, db
+from core import auth, db, overdue
 
 PROFILE_TTL_SECONDS = 30
 
@@ -19,6 +19,7 @@ def start() -> dict:
         st.title("⚙️ Not configured")
         st.error("Supabase settings are missing. Please set SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_KEY in .env.")
         st.stop()
+    overdue.start_background_checker()  # Reminders and auto-cancel for overdue orders
     profile = current_profile()
     if profile is None:
         login_screen()

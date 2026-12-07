@@ -10,6 +10,7 @@ if profile["role"] == config.ROLE_ADMIN:
         st.Page("views/admin_home.py", title="Home Page", icon="🛍️", default=True),
         st.Page("views/admin_products.py", title="Product Management", icon="📦"),
         st.Page("views/admin_orders.py", title="Order Board", icon="📋"),
+        st.Page("views/admin_history.py", title="Sales History", icon="📈"),
     ]
 else:
     pages = [

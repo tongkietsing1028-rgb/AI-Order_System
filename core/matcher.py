@@ -19,11 +19,13 @@ class MatchResult:
 
 def normalize(text: str) -> str:
     text = unicodedata.normalize("NFKC", text or "").lower()
-    return re.sub(r"[\s\-_·.,，。!！?？、'\"「」]+", "", text)
+    # Also strips full-width CJK punctuation (written as escapes): comma, full stop, !, ?, enumeration comma, corner quotes
+    return re.sub(r"[\s\-_·.,\uFF0C\u3002!\uFF01?\uFF1F\u3001'\"\u300C\u300D]+", "", text)
 
 
 def _keys(product: dict) -> list[str]:
-    raw = [product["name"], *re.split(r"[,，、;；]", product.get("aliases") or "")]
+    # Alias separators: , ; and their full-width CJK forms (written as escapes)
+    raw = [product["name"], *re.split(r"[,\uFF0C\u3001;\uFF1B]", product.get("aliases") or "")]
     return [k for k in (normalize(x) for x in raw) if k]
 
 

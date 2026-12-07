@@ -102,6 +102,16 @@ def _merge_item(items: list[dict], new: dict) -> None:
     items.append(new)
 
 
+def _match(item: dict, products: list[dict]) -> matcher.MatchResult:
+    """Match by the customer's wording first, then by the AI's English translation of it.
+    The English name catches products with no alias in the customer's language (e.g. "kek mangga" -> Mango Cake)."""
+    m = matcher.match_product(item["name"], products)
+    name_en = item.get("name_en")
+    if m.status == "not_found" and name_en and name_en != item["name"]:
+        m = matcher.match_product(name_en, products)
+    return m
+
+
 def _apply_order(
     draft: dict, parsed: dict, products: list[dict], by_id: dict[int, dict]
 ) -> list[str]:
@@ -116,7 +126,7 @@ def _apply_order(
 
         product = by_id.get(it["product_id"]) if it["product_id"] is not None else None
         if product is None:  # AI found no match; fall back to code matching (all products, including unavailable ones)
-            m = matcher.match_product(name, products)
+            m = _match(it, products)
             if m.status == "matched":
                 product = m.product
             elif m.status == "ambiguous":
@@ -292,8 +302,59 @@ def _create_order(customer_id: str, customer_name: str, ev: Evaluation, text: st
     return ai.generate_reply("order_created", ctx, text)
 
 
-def _has_active_order(customer_id: str) -> bool:
-    return any(o["status"] in config.BOARD_STATUSES for o in db.list_orders(customer_id=customer_id))
+def _active_orders(customer_id: str) -> list[dict]:
+    return [o for o in db.list_orders(customer_id=customer_id, limit=50) if o["status"] in config.BOARD_STATUSES]
+
+
+def _summary(order: dict) -> str:
+    return ", ".join(f"{i['name']} x{i['qty']}" for i in order["items"])
+
+
+def cancel_by_customer(customer_id: str, order_id: int) -> str:
+    """The customer cancels one of their own placed orders. Only allowed while it is still Pending.
+    Returns "cancelled", "too_late" (already being prepared or closed) or "not_found"."""
+    order = db.get_order(order_id)
+    if order is None or str(order["customer_id"]) != str(customer_id):
+        return "not_found"
+    if db.update_order_status(
+        order_id, config.STATUS_CANCELLED,
+        expected=[config.STATUS_PENDING], cancelled_by=config.CANCELLED_BY_CUSTOMER,
+    ):
+        return "cancelled"
+    return "too_late"
+
+
+def _handle_cancel(customer_id: str, draft: dict, text: str) -> str:
+    """'Cancel' with no draft in progress: it's about a placed order."""
+    active = _active_orders(customer_id)
+    pending = [o for o in active if o["status"] == config.STATUS_PENDING]
+    if len(pending) == 1:  # Ask first; the next "Confirm" cancels it
+        order = pending[0]
+        draft["pending_cancel"] = order["id"]
+        db.save_draft(customer_id, draft)
+        ctx = {"order_id": order["id"], "summary": _summary(order), "must_include": [str(order["id"])]}
+        return ai.generate_reply("ask_cancel_confirm", ctx, text)
+    db.save_draft(customer_id, draft)
+    if len(pending) > 1:
+        ids = [o["id"] for o in pending]
+        return ai.generate_reply("cancel_which_order", {"order_ids": ids, "must_include": [str(i) for i in ids]}, text)
+    if active:  # Already being prepared or ready: the merchant decides
+        db.create_handoff(customer_id, "Customer wants to cancel an order that is already being prepared")
+        return ai.generate_reply("cancel_too_late", {}, text)
+    return ai.generate_reply("cancelled", {}, text)
+
+
+def _confirm_cancel(customer_id: str, order_id: int, draft: dict, text: str) -> str:
+    db.save_draft(customer_id, draft)
+    result = cancel_by_customer(customer_id, order_id)
+    if result == "cancelled":
+        return ai.generate_reply(
+            "customer_cancelled_order", {"order_id": order_id, "must_include": [str(order_id)]}, text
+        )
+    if result == "too_late":  # The shop started it between the question and the "Confirm"
+        db.create_handoff(customer_id, f"Customer wants to cancel order #{order_id}, already being prepared")
+        return ai.generate_reply("cancel_too_late", {}, text)
+    return ai.generate_reply("nothing_to_confirm", {}, text)
 
 
 def _accept_suggested_pickup(draft: dict, by_id: dict[int, dict]) -> None:
@@ -309,6 +370,14 @@ def _accept_suggested_pickup(draft: dict, by_id: dict[int, dict]) -> None:
 
 
 # ======================= Public entry point =======================
+
+def reset_conversation(customer_id: str) -> None:
+    """Delete the customer's chat history and their unconfirmed draft. Placed orders are not affected."""
+    customer_id = str(customer_id)
+    with _lock_for(customer_id):  # Don't clear while a message for this customer is being processed
+        db.clear_messages(customer_id)
+        db.clear_draft(customer_id)
+
 
 def handle_message(customer_id: str, text: str, customer_name: str = "") -> str:
     """Handle one customer message and return the text to send back. This function never raises."""
@@ -342,6 +411,8 @@ def _handle(customer_id: str, text: str, customer_name: str) -> str:
     draft.setdefault("pickup_hint", None)
     draft.setdefault("fail_count", 0)
     removed = _sanitize_draft(draft, by_id)  # Handles products taken off sale mid-conversation
+    # A placed order the customer asked to cancel: only the very next "Confirm" cancels it
+    pending_cancel = draft.pop("pending_cancel", None)
 
     parsed = ai.parse_message(text, history, draft, menu)
     intent = parsed["intent"]
@@ -372,12 +443,10 @@ def _handle(customer_id: str, text: str, customer_name: str) -> str:
         if draft["items"]:
             db.clear_draft(customer_id)
             return ai.generate_reply("cancelled", {}, text)
-        if _has_active_order(customer_id):  # Cancelling a placed order: the code can't decide this for the merchant
-            db.create_handoff(customer_id, "Customer wants to cancel or change a placed order")
-            db.save_draft(customer_id, draft)
-            return ai.generate_reply("handoff", {}, text)
-        db.save_draft(customer_id, draft)
-        return ai.generate_reply("cancelled", {}, text)
+        return _handle_cancel(customer_id, draft, text)
+
+    if intent == "confirm" and pending_cancel is not None and not draft["items"]:
+        return _confirm_cancel(customer_id, int(pending_cancel), draft, text)
 
     if intent == "confirm":
         _accept_suggested_pickup(draft, by_id)

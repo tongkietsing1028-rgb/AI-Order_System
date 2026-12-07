@@ -75,6 +75,20 @@ BOARD_STATUSES = [
 ]
 
 
+# Overdue handling: an order is overdue when its pickup time has passed but it isn't ready yet.
+# The merchant is reminded (and the customer told) at each of these minutes after the pickup time,
+# then the order is cancelled automatically.
+OVERDUE_STATUSES = [STATUS_PENDING, STATUS_PREPARING]
+REMIND_AFTER_MINUTES = [0, 10]
+AUTO_CANCEL_AFTER_MINUTES = 20
+OVERDUE_CHECK_SECONDS = 30
+
+# Who cancelled an order
+CANCELLED_BY_MERCHANT = "merchant"
+CANCELLED_BY_CUSTOMER = "customer"
+CANCELLED_BY_AUTO = "auto"
+
+
 # Order Status Display Labels
 # User-facing labels for order statuses.
 STATUS_LABELS = {

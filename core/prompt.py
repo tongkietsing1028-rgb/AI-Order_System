@@ -30,6 +30,7 @@ Do not include Markdown or explanatory text.
         {
             "product_id": integer or null,
             "name": "...",
+            "name_en": "...",
             "qty": integer or null
         }
     ],
@@ -78,17 +79,22 @@ ITEM RULES:
    - Set product_id to null.
    - Preserve the customer's original product name.
 
-5. For qty:
+5. Always set name_en to the product name in plain English, translated
+   from the customer's wording if needed, e.g. "kek mangga" -> "mango cake",
+   "kopi" -> "coffee". If name is already English, repeat it.
+   Keep well-known local dish names unchanged, e.g. "Nasi Lemak".
+
+6. For qty:
    - If the customer explicitly specifies a quantity, use that quantity.
    - Otherwise, set qty to null.
    - Never guess a quantity.
 
-6. If the customer changes their mind, follow the latest instruction.
+7. If the customer changes their mind, follow the latest instruction.
 
-7. If there is no product-related content, return an empty items array.
+8. If there is no product-related content, return an empty items array.
    However, preserve existing draft items unless the customer explicitly cancels them.
 
-8. A draft item with product_id = null represents an unresolved product.
+9. A draft item with product_id = null represents an unresolved product.
 
    For example, the customer previously said "coffee" but the menu contains
    multiple coffee options.
@@ -147,11 +153,13 @@ Output:
         {
             "product_id": 1,
             "name": "Mango Cake",
+            "name_en": "Mango Cake",
             "qty": 2
         },
         {
             "product_id": null,
             "name": "coffee",
+            "name_en": "coffee",
             "qty": 1
         }
     ],
@@ -171,6 +179,7 @@ Output:
         {
             "product_id": 2,
             "name": "Latte",
+            "name_en": "Latte",
             "qty": null
         }
     ],
@@ -218,6 +227,33 @@ Output:
         {
             "product_id": 2,
             "name": "Latte",
+            "name_en": "Latte",
+            "qty": 1
+        }
+    ],
+    "pickup_time": null,
+    "pickup_hint": null
+}
+
+Example 5:
+
+Customer:
+"Dua kek mangga, satu teh susu"
+
+Output:
+{
+    "intent": "order",
+    "items": [
+        {
+            "product_id": 1,
+            "name": "Mango Cake",
+            "name_en": "Mango Cake",
+            "qty": 2
+        },
+        {
+            "product_id": null,
+            "name": "teh susu",
+            "name_en": "milk tea",
             "qty": 1
         }
     ],
@@ -393,6 +429,39 @@ KIND_GUIDE = {
         "if they have any questions."
     ),
 
+    "order_delayed": (
+        "Apologize sincerely that the order is not ready yet although its pickup time has passed. "
+        "Tell the customer the shop has been reminded to prioritise it. Mention the order ID. "
+        "If auto_cancel_at is provided, say the order will be cancelled automatically "
+        "if it is still not ready by that time."
+    ),
+
+    "order_auto_cancelled": (
+        "Apologize sincerely and tell the customer the order was cancelled automatically "
+        "because the shop could not get it ready in time. Mention the order ID and invite them "
+        "to order again or contact the shop."
+    ),
+
+    "customer_cancelled_order": (
+        "Confirm that the customer's order has been cancelled as they requested. "
+        "Mention the order ID and welcome them to order again."
+    ),
+
+    "ask_cancel_confirm": (
+        "The customer asked to cancel a placed order. Show the order ID and its items, "
+        "and ask them to reply 'Confirm' to cancel it."
+    ),
+
+    "cancel_which_order": (
+        "The customer has several orders that can still be cancelled (order_ids). "
+        "Ask them to cancel the one they want with the Cancel button on the 'My Order' page."
+    ),
+
+    "cancel_too_late": (
+        "Tell the customer the order is already being prepared so it can't be cancelled here. "
+        "Say the shop has been notified and will get back to them."
+    ),
+
     "cancelled": (
         "Inform the customer that their draft order has been cancelled "
         "and welcome them to order again in the future."
@@ -526,6 +595,43 @@ _FALLBACKS = {
         f"We are sorry, but your order #{c.get('order_id', '')} "
         "has been cancelled by the merchant. "
         "Please contact us if you have any questions."
+    ),
+
+    "order_delayed": lambda c: (
+        f"Sorry, your order #{c.get('order_id', '')} isn't ready yet. "
+        "We've reminded the shop to prioritise it."
+        + (
+            f" If it's still not ready by {c['auto_cancel_at']}, it will be cancelled automatically."
+            if c.get("auto_cancel_at")
+            else ""
+        )
+    ),
+
+    "order_auto_cancelled": lambda c: (
+        f"We're very sorry, your order #{c.get('order_id', '')} has been cancelled automatically "
+        "because the shop couldn't get it ready in time. "
+        "Feel free to order again or contact us."
+    ),
+
+    "customer_cancelled_order": lambda c: (
+        f"Your order #{c.get('order_id', '')} has been cancelled as requested. "
+        "Feel free to order again anytime!"
+    ),
+
+    "ask_cancel_confirm": lambda c: (
+        f"Do you want to cancel order #{c.get('order_id', '')} ({c.get('summary', '')})? "
+        "Reply 'Confirm' to cancel it."
+    ),
+
+    "cancel_which_order": lambda c: (
+        f"You have several orders that can still be cancelled "
+        f"({', '.join('#' + str(i) for i in c.get('order_ids', []))}). "
+        "Please cancel the one you want with the Cancel button on the 'My Order' page."
+    ),
+
+    "cancel_too_late": lambda c: (
+        "Your order is already being prepared, so it can't be cancelled here. "
+        "The shop has been notified and will get back to you."
     ),
 
     "cancelled": lambda c: (

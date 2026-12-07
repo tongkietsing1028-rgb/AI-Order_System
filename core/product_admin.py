@@ -67,6 +67,31 @@ def apply_product_edits(old_rows: list[dict], new_rows: list[dict]) -> tuple[int
     return saved, []
 
 
+def save_product_table(
+    old_rows: list[dict], new_rows: list[dict], delete_key: str = "delete"
+) -> tuple[int, int, list[str]]:
+    """Save the product table: rows ticked in the delete column are deleted, the rest are edited.
+    Edits are validated and saved first; if they fail, nothing is deleted. Returns (saved, deleted, errors)."""
+    if len(old_rows) != len(new_rows):
+        return 0, 0, ["The number of rows doesn't match. Please refresh the page and try again"]
+
+    keep = [(old, new) for old, new in zip(old_rows, new_rows) if not new.get(delete_key)]
+    drop = [old for old, new in zip(old_rows, new_rows) if new.get(delete_key)]
+
+    saved, errors = apply_product_edits([o for o, _ in keep], [n for _, n in keep])
+    if errors:
+        return saved, 0, errors
+
+    deleted = 0
+    for old in drop:
+        try:
+            if db.delete_product(int(old["id"])):
+                deleted += 1
+        except Exception:  # noqa: BLE001
+            return saved, deleted, [f"Couldn't delete \"{old['name']}\". Please try again later"]
+    return saved, deleted, []
+
+
 def add_product_checked(
     name: str, price: float, min_prep_minutes: int, aliases: str = ""
 ) -> tuple[bool, str]:

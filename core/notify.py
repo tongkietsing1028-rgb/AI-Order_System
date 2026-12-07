@@ -21,13 +21,13 @@ def _last_customer_text(customer_id: str) -> str:
     return ""
 
 
-def _notify(order_id: int, kind: str) -> bool:
+def _notify(order_id: int, kind: str, extra: dict | None = None) -> bool:
     try:
         order = db.get_order(order_id)
         if order is None:
             return False
         summary = ", ".join(f"{i['name']} x{i['qty']}" for i in order["items"])
-        ctx = {"order_id": order_id, "summary": summary, "must_include": [str(order_id)]}
+        ctx = {"order_id": order_id, "summary": summary, **(extra or {}), "must_include": [str(order_id)]}
         text = ai.generate_reply(kind, ctx, _last_customer_text(order["customer_id"]))
         return deliver(order["customer_id"], text)
     except Exception:  # noqa: BLE001
@@ -41,3 +41,17 @@ def notify_order_ready(order_id: int) -> bool:
 
 def notify_order_cancelled(order_id: int) -> bool:
     return _notify(order_id, "order_cancelled")
+
+
+def notify_order_delayed(order_id: int, auto_cancel_at: str | None) -> bool:
+    """Tell the customer their overdue order isn't ready yet and the shop has been reminded."""
+    extra = {"auto_cancel_at": auto_cancel_at} if auto_cancel_at else {}
+    return _notify(order_id, "order_delayed", extra)
+
+
+def notify_order_auto_cancelled(order_id: int) -> bool:
+    return _notify(order_id, "order_auto_cancelled")
+
+
+def notify_customer_cancelled(order_id: int) -> bool:
+    return _notify(order_id, "customer_cancelled_order")

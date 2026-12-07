@@ -101,7 +101,8 @@ def clean_parse_result(data: dict, menu: list[dict]) -> dict | None:
         qty = _to_int(it.get("qty"))
         if qty is None or qty < 1 or qty > MAX_QTY:
             qty = None
-        items.append({"product_id": pid, "name": name, "qty": qty})
+        name_en = str(it.get("name_en") or "").strip() or None
+        items.append({"product_id": pid, "name": name, "name_en": name_en, "qty": qty})
 
     pickup_time = _clean_time(data.get("pickup_time"))
     hint = data.get("pickup_hint")
