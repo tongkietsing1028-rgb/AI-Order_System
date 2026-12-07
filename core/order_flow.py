@@ -255,7 +255,9 @@ def _respond(ev: Evaluation, text: str, unavailable: list[str], menu_lines: list
     parts: list[str] = []
     names = list(dict.fromkeys(unavailable))  # Deduplicate while keeping order
     if names:
-        ctx = {"names": names, "menu_lines": menu_lines if ev.step == "empty" else []}
+        # must_include: the AI reply must name every unavailable product, or the fixed template is used instead
+        ctx = {"names": names, "menu_lines": menu_lines if ev.step == "empty" else [],
+               "must_include": names}
         parts.append(ai.generate_reply("unavailable", ctx, text))
         if ev.step == "empty":  # Nothing else to discuss; explaining and listing the menu is enough
             return parts[0]

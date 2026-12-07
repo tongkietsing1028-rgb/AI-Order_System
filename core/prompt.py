@@ -389,8 +389,13 @@ KIND_GUIDE = {
     ),
 
     "unavailable": (
-        "Apologize and inform the customer that the requested products "
-        "are currently unavailable. List the products that are currently available."
+        "Apologize and inform the customer that EXACTLY the products listed in "
+        "'names' are currently unavailable. Name every one of them, using the names "
+        "from the facts. Do not say any other product is unavailable, and do not say "
+        "any product is available unless it appears in 'menu_lines'. "
+        "If 'menu_lines' is non-empty, list those products as the ones currently available; "
+        "if it is empty, do not list or mention any other products at all, "
+        "and do not ask a question (another message will follow)."
     ),
 
     "ambiguous": (
