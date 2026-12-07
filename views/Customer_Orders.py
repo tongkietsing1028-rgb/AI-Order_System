@@ -24,7 +24,7 @@ def orders_view() -> None:
             st.markdown(f"**Order #{o['id']}** Rm{o['total_price']:.2f}")
             for item in o["items"]: 
                 st.text(f"{item['name']} x{item['qty']}")
-            st.captoin(f"Pick up time: {ui.fmt_dt(o['pickup_time'])}")
+            st.caption(f"Pick up time: {ui.fmt_dt(o['pickup_time'])}")
             
             status = o["status"]
             if status == config.STATUS_CANCELLED: 
